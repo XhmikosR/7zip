@@ -7,6 +7,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
@@ -34,7 +37,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Get 7-Zip Version
         id: version
@@ -48,14 +53,16 @@ jobs:
         run: find . -name "*.mak" -exec sed -i '' 's/\r$//' {} \;
 
       - name: Build
+        env:
+          MAKEFILE: ${{ matrix.makefile }}
         run: |
-          cd ${{ env.BUNDLE_PATH }}
-          make_args=(-j$(sysctl -n hw.ncpu) -f ../../${{ matrix.makefile }})
+          cd "$BUNDLE_PATH"
+          make_args=(-j$(sysctl -n hw.ncpu) -f "../../$MAKEFILE")
           make "${make_args[@]}" > build.log 2>&1 || { tail -100 build.log; exit 1; }
 
       - name: Upload build log (on failure)
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: log-macos-clang-${{ matrix.target }}
           path: ${{ env.BUNDLE_PATH }}/build.log
@@ -64,33 +71,40 @@ jobs:
 
       - name: Locate binary
         id: locate
+        env:
+          OUTPUT_DIR: ${{ matrix.output_dir }}
         run: |
-          BIN_PATH="${{ env.BUNDLE_PATH }}/b/${{ matrix.output_dir }}/7zz"
+          BIN_PATH="$BUNDLE_PATH/b/$OUTPUT_DIR/7zz"
           if [ ! -f "$BIN_PATH" ]; then
             echo "Error: Binary not found at $BIN_PATH"
-            tail -50 ${{ env.BUNDLE_PATH }}/build.log
+            tail -50 "$BUNDLE_PATH/build.log"
             exit 1
           fi
           echo "path=$(pwd)/$BIN_PATH" >> $GITHUB_OUTPUT
 
       - name: Test binary
+        env:
+          BIN_PATH: ${{ steps.locate.outputs.path }}
         run: |
-          chmod +x "${{ steps.locate.outputs.path }}"
-          "${{ steps.locate.outputs.path }}" b -md22 -mtic=31 -mmt2 -bt
+          chmod +x "$BIN_PATH"
+          "$BIN_PATH" b -md22 -mtic=31 -mmt2 -bt
 
       - name: Package binary
         id: package
+        env:
+          BIN_PATH: ${{ steps.locate.outputs.path }}
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          PKG_NAME="7z${VERSION}-mac-${{ matrix.target }}"
+          PKG_NAME="7z${VERSION}-mac-${TARGET}"
           mkdir -p package
-          cp "${{ steps.locate.outputs.path }}" package/7zz
+          cp "$BIN_PATH" package/7zz
           chmod +x package/7zz
           tar -cJf "${PKG_NAME}.tar.xz" -C package 7zz
           echo "package=${PKG_NAME}.tar.xz" >> $GITHUB_OUTPUT
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: 7z${{ steps.version.outputs.version }}-mac-${{ matrix.target }}
           path: ${{ steps.package.outputs.package }}
