@@ -25,16 +25,18 @@ jobs:
         run: .\build.bat
         shell: pwsh
 
-      - name: Prepare files
-        run: |
-          mkdir dist
-          cp CPP/7zip/Bundles/Alone/x64/7za.exe dist/
-        shell: bash
-
-      - name: Upload binary
+      - name: Upload 7za zip
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: "7za_x64_MSVC2026"
-          path: dist/
+          path: dist/7za*-x64.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload installer
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/7z*-x64.exe
+          archive: false
           if-no-files-found: error
